@@ -1,0 +1,1558 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChromaCam — Anlık Kamera Renk Analizörü</title>
+  <style>
+    /* ==========================================================================
+       TEMEL DEĞİŞKENLER VE KOYU TEMA PALETİ
+       ========================================================================== */
+    :root {
+      --bg-app: #090c10;
+      --bg-surface: #11161f;
+      --bg-surface-elevated: #181f2c;
+      --bg-card: #141a24;
+      --bg-card-hover: #1b2331;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+
+      --text-primary: #f0f4f8;
+      --text-secondary: #9aa7b8;
+      --text-muted: #647285;
+
+      --accent-primary: #3b82f6;
+      --accent-primary-hover: #2563eb;
+      --accent-glow: rgba(59, 130, 246, 0.28);
+
+      --success: #10b981;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --warning: #f59e0b;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 18px;
+      --shadow-panel: 0 20px 50px rgba(0, 0, 0, 0.45);
+      --transition-fast: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-app);
+      background-image:
+        radial-gradient(circle at 12% 10%, rgba(59, 130, 246, 0.09), transparent 38%),
+        radial-gradient(circle at 88% 85%, rgba(16, 185, 129, 0.07), transparent 40%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ==========================================================================
+       SAYFA DÜZENİ (HEADER + 2 SÜTUNLU ANA ALAN)
+       ========================================================================== */
+    .app-container {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 24px clamp(16px, 3vw, 36px) 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .app-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-logo {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: conic-gradient(from 140deg, #3b82f6, #10b981, #f59e0b, #ec4899, #3b82f6);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 6px 20px rgba(59, 130, 246, 0.25);
+      flex-shrink: 0;
+    }
+
+    .brand-logo-inner {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--bg-app);
+      border: 2px solid rgba(255, 255, 255, 0.9);
+    }
+
+    .brand-text h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-text p {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+    }
+
+    /* Durum göstergesi rozeti */
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      transition: background var(--transition-fast), box-shadow var(--transition-fast);
+    }
+
+    .status-pill.is-live .status-dot {
+      background: var(--success);
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2);
+      animation: pulse 1.8s infinite;
+    }
+
+    .status-pill.is-live {
+      color: var(--text-primary);
+      border-color: rgba(16, 185, 129, 0.3);
+    }
+
+    .status-pill.is-error .status-dot {
+      background: var(--danger);
+      box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.2);
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    /* Ana ızgara düzeni */
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(330px, 1fr);
+      gap: 22px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .workspace-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* ==========================================================================
+       ORTAK PANEL STİLİ
+       ========================================================================== */
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-panel);
+      overflow: hidden;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.015);
+    }
+
+    .panel-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-subtitle {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    /* ==========================================================================
+       KAMERA PANELİ
+       ========================================================================== */
+    .camera-stage {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      width: 100%;
+      background: #05070a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    #cameraVideo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 200ms ease;
+    }
+
+    #cameraVideo.is-mirrored {
+      transform: scaleX(-1);
+    }
+
+    /* Video henüz başlamadığında görünen yer tutucu */
+    .camera-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      gap: 12px;
+      background:
+        radial-gradient(circle at center, rgba(59, 130, 246, 0.08), transparent 65%),
+        #070a0f;
+      transition: opacity 220ms ease;
+    }
+
+    .camera-placeholder.is-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .placeholder-icon {
+      width: 60px;
+      height: 60px;
+      border-radius: 16px;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      color: var(--text-secondary);
+    }
+
+    .camera-placeholder h2 {
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+
+    .camera-placeholder p {
+      max-width: 380px;
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+    }
+
+    /* Kamera üzerindeki bilgi katmanları (HUD) */
+    .camera-hud {
+      position: absolute;
+      inset: 14px;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .hud-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud-badge {
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: rgba(9, 12, 16, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hud-badge.is-hidden {
+      display: none;
+    }
+
+    .scan-flash {
+      position: absolute;
+      inset: 0;
+      border: 2px solid rgba(59, 130, 246, 0.8);
+      background: rgba(59, 130, 246, 0.08);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .scan-flash.is-active {
+      animation: flashPulse 360ms ease-out;
+    }
+
+    @keyframes flashPulse {
+      0% { opacity: 0.9; }
+      100% { opacity: 0; }
+    }
+
+    /* Hata kutusu */
+    .error-banner {
+      display: none;
+      margin: 14px 20px 0;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fecaca;
+      font-size: 0.85rem;
+      gap: 10px;
+      align-items: flex-start;
+    }
+
+    .error-banner.is-visible {
+      display: flex;
+    }
+
+    /* Kamera kontrol çubuğu */
+    .controls-bar {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .controls-primary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .controls-secondary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 0.83rem;
+      color: var(--text-secondary);
+    }
+
+    .control-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+    }
+
+    /* Butonlar */
+    .btn {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      padding: 10px 16px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all var(--transition-fast);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none !important;
+      box-shadow: none !important;
+    }
+
+    .btn-primary {
+      background: var(--accent-primary);
+      color: #fff;
+      box-shadow: 0 4px 16px var(--accent-glow);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-primary-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.16);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: var(--danger);
+      color: #fff;
+    }
+
+    .btn-secondary {
+      background: var(--bg-surface-elevated);
+      color: var(--text-primary);
+      border-color: var(--border-subtle);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--bg-card-hover);
+      border-color: var(--border-strong);
+    }
+
+    /* Seçim ve anahtar (toggle) kontrolleri */
+    .select-input {
+      background: var(--bg-surface-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 6px 10px;
+      font-size: 0.82rem;
+      font-family: inherit;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .select-input:focus {
+      border-color: var(--accent-primary);
+    }
+
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      color: var(--text-primary);
+      font-size: 0.83rem;
+    }
+
+    .toggle-switch {
+      position: relative;
+      width: 38px;
+      height: 22px;
+      appearance: none;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background var(--transition-fast), border-color var(--transition-fast);
+    }
+
+    .toggle-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--text-secondary);
+      transition: transform var(--transition-fast), background var(--transition-fast);
+    }
+
+    .toggle-switch:checked {
+      background: var(--accent-primary);
+      border-color: var(--accent-primary);
+    }
+
+    .toggle-switch:checked::after {
+      transform: translateX(16px);
+      background: #fff;
+    }
+
+    /* ==========================================================================
+       RENK ANALİZ PANELİ (SAĞ TARAF)
+       ========================================================================== */
+    .palette-body {
+      padding: 18px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Oransal renk şeridi */
+    .spectrum-bar-wrapper {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .spectrum-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+
+    .spectrum-bar {
+      height: 14px;
+      width: 100%;
+      border-radius: 999px;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+      display: flex;
+    }
+
+    .spectrum-segment {
+      height: 100%;
+      transition: width 240ms ease, background-color 240ms ease;
+    }
+
+    /* Tespit edilen renk kartları gridi */
+    .color-list {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .color-empty {
+      padding: 44px 20px;
+      text-align: center;
+      color: var(--text-secondary);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      font-size: 0.88rem;
+    }
+
+    .color-card {
+      display: grid;
+      grid-template-columns: 54px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 14px;
+      padding: 11px 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      transition: transform var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast);
+    }
+
+    .color-card:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .color-swatch {
+      width: 54px;
+      height: 54px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 4px 12px rgba(0, 0, 0, 0.3);
+      flex-shrink: 0;
+    }
+
+    .color-info {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .color-codes {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .code-chip {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.82rem;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: background var(--transition-fast), border-color var(--transition-fast);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .code-chip:hover {
+      background: rgba(59, 130, 246, 0.16);
+      border-color: rgba(59, 130, 246, 0.45);
+    }
+
+    .code-chip.is-hex {
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+
+    .code-chip.is-rgb {
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+    }
+
+    /* Baskınlık yüzde çubuğu */
+    .dominance-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dominance-track {
+      flex: 1;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      overflow: hidden;
+    }
+
+    .dominance-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 240ms ease;
+    }
+
+    .dominance-percent {
+      font-size: 0.76rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
+      min-width: 44px;
+      text-align: right;
+    }
+
+    .copy-btn {
+      background: transparent;
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: all var(--transition-fast);
+    }
+
+    .copy-btn:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.06);
+      border-color: var(--border-strong);
+    }
+
+    /* Alt bilgi / Toast bildirimi */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: var(--bg-surface-elevated);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      color: var(--text-primary);
+      font-size: 0.84rem;
+      font-weight: 500;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      transform: translateY(16px);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 200ms ease;
+      z-index: 100;
+    }
+
+    .toast.is-visible {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    /* Piksel işleme için gizli canvas */
+    #frameCanvas {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Üst Başlık ve Kamera Durumu -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <div class="brand-logo-inner"></div>
+        </div>
+        <div class="brand-text">
+          <h1>ChromaCam</h1>
+          <p>Anlık kamera görüntüsünden baskın renk paleti analizi</p>
+        </div>
+      </div>
+
+      <div id="statusPill" class="status-pill" role="status" aria-live="polite">
+        <span class="status-dot"></span>
+        <span id="statusText">Kamera Kapalı</span>
+      </div>
+    </header>
+
+    <!-- Ana Çalışma Alanı -->
+    <main class="workspace-grid">
+      <!-- SOL PANEL: Canlı Kamera Akışı ve Kontroller -->
+      <section class="panel" aria-label="Kamera Görüntüsü">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Canlı Kamera Akışı</div>
+            <div class="panel-subtitle" id="resolutionLabel">Çözünürlük: —</div>
+          </div>
+          <select id="cameraSelect" class="select-input" aria-label="Kamera seçimi" disabled>
+            <option value="">Varsayılan Kamera</option>
+          </select>
+        </div>
+
+        <div class="camera-stage">
+          <video id="cameraVideo" class="is-mirrored" autoplay playsinline muted></video>
+          <div id="scanFlash" class="scan-flash" aria-hidden="true"></div>
+
+          <!-- Kamera HUD rozetleri -->
+          <div class="camera-hud">
+            <div class="hud-top">
+              <span id="hudLiveBadge" class="hud-badge is-hidden">CANLI</span>
+              <span id="hudSampleBadge" class="hud-badge is-hidden">Son Analiz: —</span>
+            </div>
+          </div>
+
+          <!-- Başlangıç yer tutucusu -->
+          <div id="cameraPlaceholder" class="camera-placeholder">
+            <div class="placeholder-icon" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 7l-7 5 7 5V7z"></path>
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+              </svg>
+            </div>
+            <h2>Kamera Başlatılmadı</h2>
+            <p>
+              Çevrenizdeki renkleri anlık analiz etmek için <strong>Kamerayı Başlat</strong> butonuna tıklayın ve tarayıcı iznini onaylayın.
+            </p>
+          </div>
+        </div>
+
+        <!-- Hata Bildirim Alanı -->
+        <div id="errorBanner" class="error-banner" role="alert">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:2px;">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+          <span id="errorMessage"></span>
+        </div>
+
+        <!-- Kontrol Çubuğu -->
+        <div class="controls-bar">
+          <div class="controls-primary">
+            <button id="startBtn" class="btn btn-primary" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              Kamerayı Başlat
+            </button>
+
+            <button id="stopBtn" class="btn btn-danger" type="button" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="5" y="5" width="14" height="14" rx="2"></rect>
+              </svg>
+              Kamerayı Durdur
+            </button>
+
+            <button id="analyzeNowBtn" class="btn btn-secondary" type="button" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
+              </svg>
+              Kare Yakala &amp; Analiz Et
+            </button>
+          </div>
+
+          <div class="controls-secondary">
+            <div class="control-group">
+              <label class="toggle-label">
+                <input id="autoAnalyzeToggle" class="toggle-switch" type="checkbox" checked />
+                <span>Otomatik Analiz</span>
+              </label>
+
+              <label style="display:inline-flex;align-items:center;gap:6px;">
+                <span>Aralık:</span>
+                <select id="intervalSelect" class="select-input" aria-label="Analiz aralığı">
+                  <option value="500">0.5 sn</option>
+                  <option value="1000" selected>1 sn</option>
+                  <option value="2000">2 sn</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="control-group">
+              <label style="display:inline-flex;align-items:center;gap:6px;">
+                <span>Renk Sayısı:</span>
+                <select id="colorCountSelect" class="select-input" aria-label="Gösterilecek renk sayısı">
+                  <option value="5">5 Renk</option>
+                  <option value="6" selected>6 Renk</option>
+                  <option value="8">8 Renk</option>
+                </select>
+              </label>
+
+              <label class="toggle-label">
+                <input id="mirrorToggle" class="toggle-switch" type="checkbox" checked />
+                <span>Ayna</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SAĞ PANEL: Tespit Edilen Renklerin Listesi -->
+      <aside class="panel" aria-label="Tespit Edilen Renkler">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Baskın Renkler</div>
+            <div class="panel-subtitle">Kopyalamak için HEX veya RGB koduna tıklayın</div>
+          </div>
+          <span id="paletteCountBadge" class="hud-badge">0 Renk</span>
+        </div>
+
+        <div class="palette-body">
+          <!-- Oransal Renk Dağılım Çubuğu -->
+          <div class="spectrum-bar-wrapper">
+            <div class="spectrum-meta">
+              <span>Karedeki Renk Dağılımı</span>
+              <span id="lastUpdateText">Bekleniyor</span>
+            </div>
+            <div id="spectrumBar" class="spectrum-bar" aria-label="Renk dağılım çubuğu"></div>
+          </div>
+
+          <!-- Renk Kartları Listesi -->
+          <div id="colorList" class="color-list">
+            <div class="color-empty">
+              Kamera başlatıldığında karedeki baskın renklerin önizleme kutuları, HEX ve RGB değerleri burada listelenecektir.
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Kopyalama bildirimi -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Kare yakalama ve piksel okuma için kullanılan gizli Canvas -->
+  <canvas id="frameCanvas"></canvas>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* ========================================================================
+         1. DOM REFERANSLARI VE UYGULAMA DURUMU
+         ======================================================================== */
+      const els = {
+        video: document.getElementById("cameraVideo"),
+        canvas: document.getElementById("frameCanvas"),
+        placeholder: document.getElementById("cameraPlaceholder"),
+        scanFlash: document.getElementById("scanFlash"),
+        startBtn: document.getElementById("startBtn"),
+        stopBtn: document.getElementById("stopBtn"),
+        analyzeNowBtn: document.getElementById("analyzeNowBtn"),
+        autoAnalyzeToggle: document.getElementById("autoAnalyzeToggle"),
+        intervalSelect: document.getElementById("intervalSelect"),
+        colorCountSelect: document.getElementById("colorCountSelect"),
+        mirrorToggle: document.getElementById("mirrorToggle"),
+        cameraSelect: document.getElementById("cameraSelect"),
+        statusPill: document.getElementById("statusPill"),
+        statusText: document.getElementById("statusText"),
+        resolutionLabel: document.getElementById("resolutionLabel"),
+        hudLiveBadge: document.getElementById("hudLiveBadge"),
+        hudSampleBadge: document.getElementById("hudSampleBadge"),
+        errorBanner: document.getElementById("errorBanner"),
+        errorMessage: document.getElementById("errorMessage"),
+        spectrumBar: document.getElementById("spectrumBar"),
+        colorList: document.getElementById("colorList"),
+        paletteCountBadge: document.getElementById("paletteCountBadge"),
+        lastUpdateText: document.getElementById("lastUpdateText"),
+        toast: document.getElementById("toast"),
+      };
+
+      const ctx = els.canvas.getContext("2d", { willReadFrequently: true });
+
+      const state = {
+        stream: null,
+        isRunning: false,
+        intervalId: null,
+        toastTimer: null,
+      };
+
+      /* ========================================================================
+         2. YARDIMCI FONKSİYONLAR (DURUM, HATA VE FORMATLAMA)
+         ======================================================================== */
+
+      /**
+       * RGB bileşenlerini #RRGGBB formatında büyük harf HEX koduna dönüştürür.
+       */
+      function rgbToHex(r, g, b) {
+        const toHex = (value) => Math.max(0, Math.min(255, Math.round(value)))
+          .toString(16)
+          .padStart(2, "0")
+          .toUpperCase();
+        return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+      }
+
+      /**
+       * Üst durum rozetini günceller.
+       */
+      function setStatus(mode, text) {
+        els.statusPill.classList.remove("is-live", "is-error");
+        if (mode === "live") els.statusPill.classList.add("is-live");
+        if (mode === "error") els.statusPill.classList.add("is-error");
+        els.statusText.textContent = text;
+      }
+
+      /**
+       * Hata mesajını gösterir veya gizler.
+       */
+      function showError(message) {
+        els.errorMessage.textContent = message;
+        els.errorBanner.classList.add("is-visible");
+        setStatus("error", "Kamera Hatası");
+      }
+
+      function clearError() {
+        els.errorBanner.classList.remove("is-visible");
+        els.errorMessage.textContent = "";
+      }
+
+      /**
+       * Sağ alt köşede kısa süreli bildirim (toast) gösterir.
+       */
+      function showToast(message) {
+        els.toast.textContent = message;
+        els.toast.classList.add("is-visible");
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => {
+          els.toast.classList.remove("is-visible");
+        }, 1800);
+      }
+
+      /**
+       * Metni panoya kopyalar ve kullanıcıya geri bildirim verir.
+       */
+      async function copyToClipboard(text) {
+        try {
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            // Güvenli bağlam dışı fallback kopyalama
+            const textarea = document.createElement("textarea");
+            textarea.value = text;
+            textarea.style.position = "fixed";
+            textarea.style.opacity = "0";
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand("copy");
+            document.body.removeChild(textarea);
+          }
+          showToast(`Kopyalandı: ${text}`);
+        } catch {
+          showToast("Kopyalama başarısız oldu");
+        }
+      }
+
+      /* ========================================================================
+         3. KAMERA YÖNETİMİ (getUserMedia API)
+         ======================================================================== */
+
+      /**
+       * Mevcut video giriş cihazlarını listeler ve seçim kutusunu doldurur.
+       */
+      async function populateCameraDevices(activeDeviceId = "") {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const videoDevices = devices.filter((d) => d.kind === "videoinput");
+
+          els.cameraSelect.innerHTML = "";
+          if (videoDevices.length === 0) {
+            els.cameraSelect.innerHTML = '<option value="">Kamera bulunamadı</option>';
+            els.cameraSelect.disabled = true;
+            return;
+          }
+
+          videoDevices.forEach((device, index) => {
+            const option = document.createElement("option");
+            option.value = device.deviceId;
+            option.textContent = device.label || `Kamera ${index + 1}`;
+            if (device.deviceId === activeDeviceId) {
+              option.selected = true;
+            }
+            els.cameraSelect.appendChild(option);
+          });
+
+          els.cameraSelect.disabled = videoDevices.length <= 1;
+        } catch {
+          // Cihaz listeleme başarısız olursa varsayılan seçenek korunur
+        }
+      }
+
+      /**
+       * getUserMedia ile web kamerasını başlatır.
+       */
+      async function startCamera(deviceId = "") {
+        clearError();
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showError(
+            "Tarayıcınız kamera erişimini (getUserMedia) desteklemiyor veya sayfa güvenli bir bağlamda (HTTPS / localhost) açılmadı."
+          );
+          return;
+        }
+
+        // Önceki açık akış varsa temizle
+        if (state.stream) {
+          stopStreamTracksOnly();
+        }
+
+        setStatus("idle", "Kamera Başlatılıyor...");
+        els.startBtn.disabled = true;
+
+        const videoConstraints = {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        };
+
+        if (deviceId) {
+          videoConstraints.deviceId = { exact: deviceId };
+        } else {
+          videoConstraints.facingMode = "user";
+        }
+
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: videoConstraints,
+            audio: false,
+          });
+
+          state.stream = stream;
+          els.video.srcObject = stream;
+
+          // Video meta verisi yüklendiğinde oynatmayı ve analizi başlat
+          await new Promise((resolve) => {
+            els.video.onloadedmetadata = () => resolve();
+          });
+          await els.video.play();
+
+          state.isRunning = true;
+          els.placeholder.classList.add("is-hidden");
+          els.hudLiveBadge.classList.remove("is-hidden");
+          els.hudSampleBadge.classList.remove("is-hidden");
+
+          els.stopBtn.disabled = false;
+          els.analyzeNowBtn.disabled = false;
+
+          const width = els.video.videoWidth;
+          const height = els.video.videoHeight;
+          els.resolutionLabel.textContent = `Çözünürlük: ${width} × ${height}`;
+          setStatus("live", "Kamera Aktif");
+
+          // Aktif kamera cihazını tespit edip cihaz listesini güncelle
+          const activeTrack = stream.getVideoTracks()[0];
+          const activeSettings = activeTrack ? activeTrack.getSettings() : {};
+          await populateCameraDevices(activeSettings.deviceId || deviceId);
+
+          // İlk kareyi hemen analiz et, ardından otomatik zamanlayıcıyı yönet
+          captureAndAnalyzeFrame(true);
+          syncAutoAnalyzeTimer();
+        } catch (err) {
+          state.isRunning = false;
+          els.startBtn.disabled = false;
+          els.stopBtn.disabled = true;
+          els.analyzeNowBtn.disabled = true;
+
+          let message = "Kameraya erişilemedi.";
+          if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+            message = "Kamera erişim izni reddedildi. Lütfen tarayıcı adres çubuğundan kamera izni verin.";
+          } else if (err.name === "NotFoundError" || err.name === "DevicesNotFoundError") {
+            message = "Bilgisayara bağlı kullanılabilir bir kamera cihazı bulunamadı.";
+          } else if (err.name === "NotReadableError" || err.name === "TrackStartError") {
+            message = "Kamera şu anda başka bir uygulama tarafından kullanılıyor olabilir.";
+          }
+          showError(message);
+        }
+      }
+
+      /**
+       * Yalnızca aktif MediaStreamTrack'leri durdurur.
+       */
+      function stopStreamTracksOnly() {
+        if (state.stream) {
+          state.stream.getTracks().forEach((track) => track.stop());
+          state.stream = null;
+        }
+        els.video.srcObject = null;
+      }
+
+      /**
+       * Kamerayı ve zamanlayıcıyı tamamen durdurup arayüzü sıfırlar.
+       */
+      function stopCamera() {
+        clearInterval(state.intervalId);
+        state.intervalId = null;
+        state.isRunning = false;
+
+        stopStreamTracksOnly();
+
+        els.placeholder.classList.remove("is-hidden");
+        els.hudLiveBadge.classList.add("is-hidden");
+        els.resolutionLabel.textContent = "Çözünürlük: —";
+
+        els.startBtn.disabled = false;
+        els.stopBtn.disabled = true;
+        els.analyzeNowBtn.disabled = true;
+        els.cameraSelect.disabled = true;
+
+        setStatus("idle", "Kamera Kapalı");
+      }
+
+      /**
+       * Otomatik analiz seçeneğine göre periyodik kare analizini başlatır/durdurur.
+       */
+      function syncAutoAnalyzeTimer() {
+        clearInterval(state.intervalId);
+        state.intervalId = null;
+
+        if (!state.isRunning || !els.autoAnalyzeToggle.checked) return;
+
+        const intervalMs = Number(els.intervalSelect.value) || 1000;
+        state.intervalId = setInterval(() => {
+          captureAndAnalyzeFrame(false);
+        }, intervalMs);
+      }
+
+      /* ========================================================================
+         4. KARE YAKALAMA VE BASKIN RENK ANALİZİ (MEDIAN CUT + KÜME BİRLEŞTİRME)
+         ======================================================================== */
+
+      /**
+       * Videodan anlık bir kare yakalar, performans için küçültülmüş canvas'a çizer
+       * ve baskın renkleri hesaplayarak arayüzü günceller.
+       */
+      function captureAndAnalyzeFrame(showFlashEffect = false) {
+        if (!state.isRunning || els.video.readyState < 2) return;
+
+        const srcW = els.video.videoWidth;
+        const srcH = els.video.videoHeight;
+        if (!srcW || !srcH) return;
+
+        // Hızlı piksel işleme için en uzun kenarı 96px olacak şekilde ölçekle
+        const maxDim = 96;
+        const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+        const targetW = Math.max(1, Math.round(srcW * scale));
+        const targetH = Math.max(1, Math.round(srcH * scale));
+
+        els.canvas.width = targetW;
+        els.canvas.height = targetH;
+        ctx.drawImage(els.video, 0, 0, targetW, targetH);
+
+        if (showFlashEffect) {
+          els.scanFlash.classList.remove("is-active");
+          void els.scanFlash.offsetWidth; // Animasyonu yeniden tetikle
+          els.scanFlash.classList.add("is-active");
+        }
+
+        const imageData = ctx.getImageData(0, 0, targetW, targetH).data;
+        const desiredColors = Number(els.colorCountSelect.value) || 6;
+        const palette = extractDominantColors(imageData, desiredColors);
+
+        renderPalette(palette);
+
+        const nowLabel = new Date().toLocaleTimeString("tr-TR", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+        els.hudSampleBadge.textContent = `Son Analiz: ${nowLabel}`;
+        els.lastUpdateText.textContent = nowLabel;
+      }
+
+      /**
+       * Ağırlıklı Median Cut algoritması + yakın ton birleştirme ile
+       * karedeki en baskın renkleri deterministik olarak çıkarır.
+       */
+      function extractDominantColors(pixelData, targetCount) {
+        // 1. Adım: Pikselleri 5-bit/kanal renk kovalarında toplayarak gürültüyü ve veri boyutunu azalt
+        const bucketMap = new Map();
+        let totalWeight = 0;
+
+        for (let i = 0; i < pixelData.length; i += 4) {
+          const a = pixelData[i + 3];
+          if (a < 128) continue;
+
+          const r = pixelData[i];
+          const g = pixelData[i + 1];
+          const b = pixelData[i + 2];
+
+          // 32x32x32 renk uzayı anahtarı
+          const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+          let bucket = bucketMap.get(key);
+          if (!bucket) {
+            bucket = { rSum: 0, gSum: 0, bSum: 0, count: 0 };
+            bucketMap.set(key, bucket);
+          }
+          bucket.rSum += r;
+          bucket.gSum += g;
+          bucket.bSum += b;
+          bucket.count += 1;
+          totalWeight += 1;
+        }
+
+        if (totalWeight === 0) return [];
+
+        const bins = [];
+        for (const bucket of bucketMap.values()) {
+          bins.push({
+            r: bucket.rSum / bucket.count,
+            g: bucket.gSum / bucket.count,
+            b: bucket.bSum / bucket.count,
+            count: bucket.count,
+          });
+        }
+
+        // 2. Adım: Median Cut ile renk uzayını ağırlıklı kutulara böl
+        // Birleştirme sonrası yeterli renk kalması için hedef sayının 2 katı kadar başlangıç kümesi üret
+        const initialClusterTarget = Math.min(bins.length, Math.max(targetCount * 2, 12));
+        const boxes = [createBox(bins)];
+
+        while (boxes.length < initialClusterTarget) {
+          // Bölünebilecek en geniş ve en ağır kutuyu seç
+          let bestIndex = -1;
+          let bestScore = -1;
+
+          for (let i = 0; i < boxes.length; i++) {
+            const box = boxes[i];
+            if (box.bins.length <= 1) continue;
+            const span = Math.max(box.rRange, box.gRange, box.bRange);
+            const score = span * Math.sqrt(box.weight);
+            if (score > bestScore) {
+              bestScore = score;
+              bestIndex = i;
+            }
+          }
+
+          if (bestIndex === -1) break;
+
+          const boxToSplit = boxes.splice(bestIndex, 1)[0];
+          const [leftBox, rightBox] = splitBox(boxToSplit);
+          boxes.push(leftBox, rightBox);
+        }
+
+        // 3. Adım: Her kutunun ağırlıklı ortalama rengini hesapla
+        const clusters = boxes.map((box) => {
+          let rSum = 0, gSum = 0, bSum = 0;
+          for (const item of box.bins) {
+            rSum += item.r * item.count;
+            gSum += item.g * item.count;
+            bSum += item.b * item.count;
+          }
+          return {
+            r: rSum / box.weight,
+            g: gSum / box.weight,
+            b: bSum / box.weight,
+            weight: box.weight,
+          };
+        });
+
+        // 4. Adım: Algısal olarak birbirine çok yakın tonları birleştir (tekrarlayan gri/tonları önler)
+        const MERGE_DISTANCE_SQ = 34 * 34;
+        while (clusters.length > targetCount) {
+          let closestA = -1;
+          let closestB = -1;
+          let minDistSq = Infinity;
+
+          for (let i = 0; i < clusters.length; i++) {
+            for (let j = i + 1; j < clusters.length; j++) {
+              const dr = clusters[i].r - clusters[j].r;
+              const dg = clusters[i].g - clusters[j].g;
+              const db = clusters[i].b - clusters[j].b;
+              const distSq = dr * dr + dg * dg + db * db;
+              if (distSq < minDistSq) {
+                minDistSq = distSq;
+                closestA = i;
+                closestB = j;
+              }
+            }
+          }
+
+          if (closestA === -1 || minDistSq > MERGE_DISTANCE_SQ) break;
+
+          const a = clusters[closestA];
+          const b = clusters[closestB];
+          const combinedWeight = a.weight + b.weight;
+
+          clusters[closestA] = {
+            r: (a.r * a.weight + b.r * b.weight) / combinedWeight,
+            g: (a.g * a.weight + b.g * b.weight) / combinedWeight,
+            b: (a.b * a.weight + b.b * b.weight) / combinedWeight,
+            weight: combinedWeight,
+          };
+          clusters.splice(closestB, 1);
+        }
+
+        // 5. Adım: Baskınlığa göre azalan sırala ve istenen renk sayısını döndür
+        clusters.sort((a, b) => b.weight - a.weight);
+        const topClusters = clusters.slice(0, targetCount);
+        const topTotalWeight = topClusters.reduce((acc, c) => acc + c.weight, 0) || totalWeight;
+
+        return topClusters.map((cluster) => {
+          const r = Math.round(cluster.r);
+          const g = Math.round(cluster.g);
+          const b = Math.round(cluster.b);
+          return {
+            r,
+            g,
+            b,
+            hex: rgbToHex(r, g, b),
+            rgb: `rgb(${r}, ${g}, ${b})`,
+            percent: (cluster.weight / topTotalWeight) * 100,
+          };
+        });
+      }
+
+      /**
+       * Renk kovalarından bir Median Cut kutusu oluşturur ve kanal aralıklarını hesaplar.
+       */
+      function createBox(bins) {
+        let rMin = 255, rMax = 0;
+        let gMin = 255, gMax = 0;
+        let bMin = 255, bMax = 0;
+        let weight = 0;
+
+        for (const item of bins) {
+          if (item.r < rMin) rMin = item.r;
+          if (item.r > rMax) rMax = item.r;
+          if (item.g < gMin) gMin = item.g;
+          if (item.g > gMax) gMax = item.g;
+          if (item.b < bMin) bMin = item.b;
+          if (item.b > bMax) bMax = item.b;
+          weight += item.count;
+        }
+
+        return {
+          bins,
+          weight,
+          rRange: rMax - rMin,
+          gRange: gMax - gMin,
+          bRange: bMax - bMin,
+        };
+      }
+
+      /**
+       * Kutuyu en geniş renk ekseni boyunca ağırlıklı medyandan ikiye böler.
+       */
+      function splitBox(box) {
+        const channel =
+          box.rRange >= box.gRange && box.rRange >= box.bRange
+            ? "r"
+            : box.gRange >= box.bRange
+              ? "g"
+              : "b";
+
+        const sorted = [...box.bins].sort((a, b) => a[channel] - b[channel]);
+        const halfWeight = box.weight / 2;
+
+        let runningWeight = 0;
+        let splitIndex = 1;
+
+        for (let i = 0; i < sorted.length - 1; i++) {
+          runningWeight += sorted[i].count;
+          if (runningWeight >= halfWeight) {
+            splitIndex = i + 1;
+            break;
+          }
+        }
+
+        return [
+          createBox(sorted.slice(0, splitIndex)),
+          createBox(sorted.slice(splitIndex)),
+        ];
+      }
+
+      /* ========================================================================
+         5. RENK LİSTESİ VE SPEKTRUM ÇUBUĞU RENDER İŞLEMLERİ
+         ======================================================================== */
+
+      function renderPalette(colors) {
+        els.paletteCountBadge.textContent = `${colors.length} Renk`;
+
+        // Oransal spektrum çubuğunu güncelle
+        els.spectrumBar.innerHTML = "";
+        colors.forEach((color) => {
+          const segment = document.createElement("div");
+          segment.className = "spectrum-segment";
+          segment.style.width = `${color.percent.toFixed(2)}%`;
+          segment.style.backgroundColor = color.hex;
+          segment.title = `${color.hex} (%${color.percent.toFixed(1)})`;
+          els.spectrumBar.appendChild(segment);
+        });
+
+        // Renk kartlarını oluştur
+        els.colorList.innerHTML = "";
+        if (colors.length === 0) {
+          els.colorList.innerHTML = '<div class="color-empty">Bu karede analiz edilecek renk verisi bulunamadı.</div>';
+          return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        colors.forEach((color) => {
+          const card = document.createElement("div");
+          card.className = "color-card";
+
+          // Renk önizleme kutusu
+          const swatch = document.createElement("div");
+          swatch.className = "color-swatch";
+          swatch.style.backgroundColor = color.hex;
+
+          // Kodlar ve yüzde alanı
+          const info = document.createElement("div");
+          info.className = "color-info";
+
+          const codesRow = document.createElement("div");
+          codesRow.className = "color-codes";
+
+          const hexChip = document.createElement("button");
+          hexChip.type = "button";
+          hexChip.className = "code-chip is-hex";
+          hexChip.textContent = color.hex;
+          hexChip.title = "HEX kodunu kopyala";
+          hexChip.addEventListener("click", () => copyToClipboard(color.hex));
+
+          const rgbChip = document.createElement("button");
+          rgbChip.type = "button";
+          rgbChip.className = "code-chip is-rgb";
+          rgbChip.textContent = color.rgb;
+          rgbChip.title = "RGB değerini kopyala";
+          rgbChip.addEventListener("click", () => copyToClipboard(color.rgb));
+
+          codesRow.append(hexChip, rgbChip);
+
+          const dominanceRow = document.createElement("div");
+          dominanceRow.className = "dominance-row";
+
+          const track = document.createElement("div");
+          track.className = "dominance-track";
+
+          const fill = document.createElement("div");
+          fill.className = "dominance-fill";
+          fill.style.width = `${color.percent.toFixed(1)}%`;
+          fill.style.backgroundColor = color.hex;
+          track.appendChild(fill);
+
+          const percentLabel = document.createElement("span");
+          percentLabel.className = "dominance-percent";
+          percentLabel.textContent = `%${color.percent.toFixed(1)}`;
+
+          dominanceRow.append(track, percentLabel);
+          info.append(codesRow, dominanceRow);
+
+          // Hızlı kopyalama butonu (HEX)
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "copy-btn";
+          copyBtn.title = `${color.hex} kopyala`;
+          copyBtn.setAttribute("aria-label", `${color.hex} kodunu kopyala`);
+          copyBtn.innerHTML = `
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+          `;
+          copyBtn.addEventListener("click", () => copyToClipboard(color.hex));
+
+          card.append(swatch, info, copyBtn);
+          fragment.appendChild(card);
+        });
+
+        els.colorList.appendChild(fragment);
+      }
+
+      /* ========================================================================
+         6. OLAY DİNLEYİCİLERİ (EVENT LISTENERS)
+         ======================================================================== */
+      els.startBtn.addEventListener("click", () => {
+        startCamera(els.cameraSelect.value);
+      });
+
+      els.stopBtn.addEventListener("click", () => {
+        stopCamera();
+      });
+
+      els.analyzeNowBtn.addEventListener("click", () => {
+        captureAndAnalyzeFrame(true);
+      });
+
+      els.autoAnalyzeToggle.addEventListener("change", () => {
+        syncAutoAnalyzeTimer();
+      });
+
+      els.intervalSelect.addEventListener("change", () => {
+        syncAutoAnalyzeTimer();
+      });
+
+      els.colorCountSelect.addEventListener("change", () => {
+        if (state.isRunning) {
+          captureAndAnalyzeFrame(false);
+        }
+      });
+
+      els.cameraSelect.addEventListener("change", () => {
+        if (state.isRunning) {
+          startCamera(els.cameraSelect.value);
+        }
+      });
+
+      els.mirrorToggle.addEventListener("change", () => {
+        els.video.classList.toggle("is-mirrored", els.mirrorToggle.checked);
+      });
+
+      // Sayfa kapatılırken veya gizlenirken kamera kaynaklarını güvenli şekilde serbest bırak
+      window.addEventListener("beforeunload", () => {
+        stopCamera();
+      });
+    })();
+  </script>
+</body>
+</html>
